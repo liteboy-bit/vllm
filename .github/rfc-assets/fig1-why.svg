@@ -4,14 +4,14 @@
 <text x="40.0" y="34.0" font-size="20" fill="#1f2328" font-weight="bold" text-anchor="start" font-family="'Microsoft YaHei','Noto Sans CJK SC','PingFang SC','Source Han Sans SC',sans-serif">Figure 1  The same transfer, started from two different places</text>
 <text x="40.0" y="60.0" font-size="12.5" fill="#57606a" font-weight="normal" text-anchor="start" font-family="'Microsoft YaHei','Noto Sans CJK SC','PingFang SC','Source Han Sans SC',sans-serif">How to read: time runs downward. Left column is main today: the transfer starts when the request arrives, so the request waits for it.</text>
 <text x="40.0" y="79.0" font-size="12.5" fill="#57606a" font-weight="normal" text-anchor="start" font-family="'Microsoft YaHei','Noto Sans CJK SC','PingFang SC','Source Han Sans SC',sans-serif">Right column is this RFC: the transfer starts when the hint arrives and overlaps the gap the orchestrator already knows about. Blue = pool, orange = transfer, yellow = orchestrator.</text>
-<rect x="60.0" y="24.0" width="12.0" height="12.0" rx="3" fill="#fdecec" stroke="#c9d1d9" stroke-width="1"/>
-<text x="77.0" y="35.0" font-size="11" fill="#57606a" font-weight="normal" text-anchor="start" font-family="'Microsoft YaHei','Noto Sans CJK SC','PingFang SC','Source Han Sans SC',sans-serif">request waits</text>
-<rect x="144.0" y="24.0" width="12.0" height="12.0" rx="3" fill="#eaf1fb" stroke="#c9d1d9" stroke-width="1"/>
-<text x="161.0" y="35.0" font-size="11" fill="#57606a" font-weight="normal" text-anchor="start" font-family="'Microsoft YaHei','Noto Sans CJK SC','PingFang SC','Source Han Sans SC',sans-serif">pool / scheduler</text>
-<rect x="228.0" y="24.0" width="12.0" height="12.0" rx="3" fill="#fff1e0" stroke="#c9d1d9" stroke-width="1"/>
-<text x="245.0" y="35.0" font-size="11" fill="#57606a" font-weight="normal" text-anchor="start" font-family="'Microsoft YaHei','Noto Sans CJK SC','PingFang SC','Source Han Sans SC',sans-serif">transfer</text>
-<rect x="312.0" y="24.0" width="12.0" height="12.0" rx="3" fill="#fdf6da" stroke="#c9d1d9" stroke-width="1"/>
-<text x="329.0" y="35.0" font-size="11" fill="#57606a" font-weight="normal" text-anchor="start" font-family="'Microsoft YaHei','Noto Sans CJK SC','PingFang SC','Source Han Sans SC',sans-serif">orchestrator</text>
+<rect x="700.0" y="24.0" width="12.0" height="12.0" rx="3" fill="#fdecec" stroke="#c9d1d9" stroke-width="1"/>
+<text x="717.0" y="35.0" font-size="11" fill="#57606a" font-weight="normal" text-anchor="start" font-family="'Microsoft YaHei','Noto Sans CJK SC','PingFang SC','Source Han Sans SC',sans-serif">request waits</text>
+<rect x="821.6" y="24.0" width="12.0" height="12.0" rx="3" fill="#eaf1fb" stroke="#c9d1d9" stroke-width="1"/>
+<text x="838.6" y="35.0" font-size="11" fill="#57606a" font-weight="normal" text-anchor="start" font-family="'Microsoft YaHei','Noto Sans CJK SC','PingFang SC','Source Han Sans SC',sans-serif">pool / scheduler</text>
+<rect x="961.5" y="24.0" width="12.0" height="12.0" rx="3" fill="#fff1e0" stroke="#c9d1d9" stroke-width="1"/>
+<text x="978.5" y="35.0" font-size="11" fill="#57606a" font-weight="normal" text-anchor="start" font-family="'Microsoft YaHei','Noto Sans CJK SC','PingFang SC','Source Han Sans SC',sans-serif">transfer</text>
+<rect x="1052.9" y="24.0" width="12.0" height="12.0" rx="3" fill="#fdf6da" stroke="#c9d1d9" stroke-width="1"/>
+<text x="1069.9" y="35.0" font-size="11" fill="#57606a" font-weight="normal" text-anchor="start" font-family="'Microsoft YaHei','Noto Sans CJK SC','PingFang SC','Source Han Sans SC',sans-serif">orchestrator</text>
 <text x="60.0" y="96.0" font-size="13" fill="#c9504a" font-weight="bold" text-anchor="start" font-family="'Microsoft YaHei','Noto Sans CJK SC','PingFang SC','Source Han Sans SC',sans-serif">A. today: the hint is read after the request exists</text>
 <text x="700.0" y="96.0" font-size="13" fill="#3f9c5a" font-weight="bold" text-anchor="start" font-family="'Microsoft YaHei','Noto Sans CJK SC','PingFang SC','Source Han Sans SC',sans-serif">B. this RFC: the hint is read before the request exists</text>
 <rect x="60.0" y="140.0" width="520.0" height="74.0" rx="8" fill="#fdf6da" stroke="#c9a227" stroke-width="1.3"/>
