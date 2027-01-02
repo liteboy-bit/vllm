@@ -33,7 +33,6 @@ from vllm.model_executor.layers.fused_moe.prepare_finalize.naive_dp_ep import (
 )
 from vllm.model_executor.layers.fused_moe.runner.moe_runner import (
     MoERunner,
-    _resolve_layer_name,
     get_layer_from_name,
 )
 from vllm.models.nemotron_shortcut.nvidia.moe.experts import (
@@ -46,7 +45,6 @@ from vllm.models.nemotron_shortcut.nvidia.moe.experts import (
 )
 from vllm.platforms import current_platform
 from vllm.utils.torch_utils import (
-    _USE_LAYERNAME,
     LayerName,
     current_stream,
     direct_register_custom_op,
@@ -54,13 +52,9 @@ from vllm.utils.torch_utils import (
 from vllm.v1.worker.ubatching import dbo_current_ubatch_id
 
 if TYPE_CHECKING:
-    from typing import Literal, TypeAlias, overload
+    from typing import Literal, overload
 
     import vllm.model_executor.layers.fused_moe.modular_kernel as mk
-
-    _LayerNameType: TypeAlias = str | LayerName
-else:
-    _LayerNameType = LayerName if _USE_LAYERNAME else str
 
 logger = init_logger(__name__)
 
@@ -128,11 +122,11 @@ def _launch_on_side_stream(
     side = _side_streams.get(device)
     if side is None:
         side = _side_streams[device] = torch.cuda.Stream(device)
-    if side == current_stream():
+    if side.native_handle == current_stream().native_handle:
         result = launch()
         done.record(side)
         return result
-    done.record(current_stream())
+    done.record()
     side.wait_event(done)
     with torch.cuda.stream(side):
         result = launch()
@@ -179,11 +173,6 @@ class NemotronShortcutMoERunner(MoERunner):
         slots = 2 if self.enable_dbo else 1
         self._routed: list[_Routed | None] = [None] * slots
         self._combined: list[_Combined | None] = [None] * slots
-
-    def _op_layer_name(self) -> _LayerNameType:
-        # Always the real name: the shared "from_forward_context" counter
-        # counts one call per MoE layer.
-        return LayerName(self.layer_name) if _USE_LAYERNAME else self.layer_name
 
     @property
     def _slot(self) -> int:
@@ -235,11 +224,11 @@ class NemotronShortcutMoERunner(MoERunner):
         transform's static FP8 input (resid_quant.py)."""
         if fc1_input_fp8 is None:
             dependency = torch.ops.vllm.nemotron_shortcut_moe_begin(
-                hidden_states, router_logits, self._op_layer_name()
+                hidden_states, router_logits, LayerName(self.layer_name)
             )
         else:
             dependency = torch.ops.vllm.nemotron_shortcut_moe_begin_q(
-                hidden_states, fc1_input_fp8, router_logits, self._op_layer_name()
+                hidden_states, fc1_input_fp8, router_logits, LayerName(self.layer_name)
             )
         return StagedDispatch(dependency, hidden_states, router_logits)
 
@@ -257,7 +246,7 @@ class NemotronShortcutMoERunner(MoERunner):
         stream never runs concurrently with the mixer's attention or GDP op.
         """
         dependency = torch.ops.vllm.nemotron_shortcut_moe_receive(
-            dispatch.dependency, list(projections), self._op_layer_name()
+            dispatch.dependency, list(projections), LayerName(self.layer_name)
         )
         return StagedDispatch(
             dependency, dispatch.hidden_states, dispatch.router_logits
@@ -272,7 +261,7 @@ class NemotronShortcutMoERunner(MoERunner):
             current_path_output,
             dispatch.hidden_states,
             dispatch.router_logits,
-            self._op_layer_name(),
+            LayerName(self.layer_name),
         )
 
     def finish_staged(
@@ -286,7 +275,7 @@ class NemotronShortcutMoERunner(MoERunner):
         `output_template` gives the result's shape and dtype.
         """
         return torch.ops.vllm.nemotron_shortcut_moe_finish(
-            dependency, output_template, shared_output, self._op_layer_name()
+            dependency, output_template, shared_output, LayerName(self.layer_name)
         )
 
     def finish_staged_split(
@@ -298,7 +287,7 @@ class NemotronShortcutMoERunner(MoERunner):
         """`finish_staged` without the final add: returns (reduced shared output,
         transformed routed output); their bf16 sum is `finish_staged`'s result."""
         return torch.ops.vllm.nemotron_shortcut_moe_finish_split(
-            dependency, output_template, shared_output, self._op_layer_name()
+            dependency, output_template, shared_output, LayerName(self.layer_name)
         )
 
     def _begin_impl(
@@ -448,7 +437,7 @@ class NemotronShortcutMoERunner(MoERunner):
         if routed.dispatch_pending and (
             self.joins_in_full_graph or not _capturing_full_graph()
         ):
-            current_stream().wait_event(self._dispatch_done)
+            self._dispatch_done.wait()
             routed.dispatch_pending = False
 
     def _experts_impl(self, dependency: torch.Tensor) -> torch.Tensor:
@@ -485,7 +474,7 @@ class NemotronShortcutMoERunner(MoERunner):
         self, routed: _Routed, tokens: DispatchedTokens
     ) -> _Combined:
         if routed.dispatch_pending:
-            current_stream().wait_event(self._dispatch_done)
+            self._dispatch_done.wait()
         kernel = self._quant_method.moe_kernel
         assert kernel is not None
         fused_output = run_experts(
@@ -526,7 +515,7 @@ class NemotronShortcutMoERunner(MoERunner):
             raise RuntimeError(f"{self.layer_name}: run_staged_experts was not called")
         self._combined[slot] = None
         if combined.fused_output is not None:
-            current_stream().wait_event(self._combine_done)
+            self._combine_done.wait()
         # The same steps as MoERunner.forward after its custom op.
         output = combined.output
         if combined.pre_transform_trunc_size is not None:
@@ -562,8 +551,8 @@ class NemotronShortcutMoERunner(MoERunner):
         )
 
 
-def _runner(layer_name: _LayerNameType) -> NemotronShortcutMoERunner:
-    runner = get_layer_from_name(_resolve_layer_name(layer_name))
+def _runner(layer_name: LayerName) -> NemotronShortcutMoERunner:
+    runner = get_layer_from_name(layer_name)
     assert isinstance(runner, NemotronShortcutMoERunner)
     return runner
 
@@ -571,7 +560,7 @@ def _runner(layer_name: _LayerNameType) -> NemotronShortcutMoERunner:
 def _begin(
     hidden_states: torch.Tensor,
     router_logits: torch.Tensor,
-    layer_name: _LayerNameType,
+    layer_name: LayerName,
 ) -> torch.Tensor:
     return _runner(layer_name)._begin_impl(hidden_states, router_logits)
 
@@ -579,7 +568,7 @@ def _begin(
 def _begin_fake(
     hidden_states: torch.Tensor,
     router_logits: torch.Tensor,
-    layer_name: _LayerNameType,
+    layer_name: LayerName,
 ) -> torch.Tensor:
     return hidden_states.new_empty(0)
 
@@ -587,7 +576,7 @@ def _begin_fake(
 def _receive(
     dependency: torch.Tensor,
     projections: list[torch.Tensor],
-    layer_name: _LayerNameType,
+    layer_name: LayerName,
 ) -> torch.Tensor:
     # `projections` is only an ordering input.
     _runner(layer_name)._receive_impl()
@@ -597,7 +586,7 @@ def _receive(
 def _receive_fake(
     dependency: torch.Tensor,
     projections: list[torch.Tensor],
-    layer_name: _LayerNameType,
+    layer_name: LayerName,
 ) -> torch.Tensor:
     return torch.empty_like(dependency)
 
@@ -607,7 +596,7 @@ def _experts(
     current_path_output: torch.Tensor,
     hidden_states: torch.Tensor,
     router_logits: torch.Tensor,
-    layer_name: _LayerNameType,
+    layer_name: LayerName,
 ) -> torch.Tensor:
     # Only `dependency` is read: `current_path_output` orders the op after the
     # mixer, and the routing inputs stay alive while the side stream reads them.
@@ -619,7 +608,7 @@ def _experts_fake(
     current_path_output: torch.Tensor,
     hidden_states: torch.Tensor,
     router_logits: torch.Tensor,
-    layer_name: _LayerNameType,
+    layer_name: LayerName,
 ) -> torch.Tensor:
     return torch.empty_like(dependency)
 
@@ -628,7 +617,7 @@ def _begin_q(
     hidden_states: torch.Tensor,
     fc1_input_fp8: torch.Tensor,
     router_logits: torch.Tensor,
-    layer_name: _LayerNameType,
+    layer_name: LayerName,
 ) -> torch.Tensor:
     return _runner(layer_name)._begin_impl(hidden_states, router_logits, fc1_input_fp8)
 
@@ -637,7 +626,7 @@ def _begin_q_fake(
     hidden_states: torch.Tensor,
     fc1_input_fp8: torch.Tensor,
     router_logits: torch.Tensor,
-    layer_name: _LayerNameType,
+    layer_name: LayerName,
 ) -> torch.Tensor:
     return hidden_states.new_empty(0)
 
@@ -646,7 +635,7 @@ def _finish(
     dependency: torch.Tensor,
     output_template: torch.Tensor,
     shared_output: torch.Tensor | None,
-    layer_name: _LayerNameType,
+    layer_name: LayerName,
 ) -> torch.Tensor:
     output = _runner(layer_name)._finish_impl(shared_output)
     # The fake returns the template's dtype; keep the real op to it.
@@ -657,7 +646,7 @@ def _finish_fake(
     dependency: torch.Tensor,
     output_template: torch.Tensor,
     shared_output: torch.Tensor | None,
-    layer_name: _LayerNameType,
+    layer_name: LayerName,
 ) -> torch.Tensor:
     return torch.empty_like(output_template)
 
@@ -666,7 +655,7 @@ def _finish_split(
     dependency: torch.Tensor,
     output_template: torch.Tensor,
     shared_output: torch.Tensor,
-    layer_name: _LayerNameType,
+    layer_name: LayerName,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     shared, output = _runner(layer_name)._finish_impl(shared_output, split=True)
     shared = shared.to(output_template.dtype)
@@ -684,7 +673,7 @@ def _finish_split_fake(
     dependency: torch.Tensor,
     output_template: torch.Tensor,
     shared_output: torch.Tensor,
-    layer_name: _LayerNameType,
+    layer_name: LayerName,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     return torch.empty_like(output_template), torch.empty_like(output_template)
 
